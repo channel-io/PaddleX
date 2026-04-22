@@ -57,35 +57,35 @@ def cal_ocr_word_box(rec_str, box, rec_word_info):
                     (end, bbox_y_end), (start, bbox_y_end)
                 )
 
+    # Flatten all chars with their CTC column positions and produce one
+    # per-character box for every state (cn / en&num / symbol / splitter).
+    chars = []
+    cols = []
+    size_samples = []
+    for word, word_col in zip(word_list, word_col_list):
+        chars.extend(word)
+        cols.extend(word_col)
+        if len(word_col) > 1:
+            span = (word_col[-1] - word_col[0] + 1) * cell_size
+            size_samples.append(span / (len(word_col) - 1))
+
+    if not chars:
+        return [], []
+
+    avg_char_size = (
+        float(np.mean(size_samples)) if size_samples
+        else bbox_size / max(len(rec_str), 1)
+    )
+
     word_box_list = []
     word_box_content_list = []
-    cn_size_list = []
-    cn_col_list = []
+    for ch, col in zip(chars, cols):
+        center = (col + 0.5) * cell_size
+        cell_start = max(int(center - avg_char_size / 2), 0) + bbox_start
+        cell_end = min(int(center + avg_char_size / 2), bbox_size) + bbox_start
+        word_box_list.append(create_box(cell_start, cell_end))
+        word_box_content_list.append(ch)
 
-    # Process words
-    for word, word_col, state in zip(word_list, word_col_list, state_list):
-        if state == "cn":
-            if len(word_col) != 1:
-                char_seq_length = (word_col[-1] - word_col[0] + 1) * cell_size
-                char_size = char_seq_length / (len(word_col) - 1)
-                cn_size_list.append(char_size)
-            cn_col_list += word_col
-            word_box_content_list += word
-        else:
-            cell_start = bbox_start + int(word_col[0] * cell_size)
-            cell_end = bbox_start + int((word_col[-1] + 1) * cell_size)
-            word_box_list.append(create_box(cell_start, cell_end))
-            word_box_content_list.append("".join(word))
-
-    if len(cn_col_list) != 0:
-        avg_char_size = np.mean(cn_size_list) if cn_size_list else bbox_size / len(rec_str)
-        for center_idx in cn_col_list:
-            center = (center_idx + 0.5) * cell_size
-            cell_start = max(int(center - avg_char_size / 2), 0) + bbox_start
-            cell_end = min(int(center + avg_char_size / 2), bbox_size) + bbox_start
-            word_box_list.append(create_box(cell_start, cell_end))
-
-    word_box_list = sort_boxes(word_box_list, y_thresh=12)
     return word_box_content_list, word_box_list
 
 
